@@ -1,5 +1,10 @@
 from rest_framework import serializers
 
+from .constants import (
+    PaymentImplementationChoices,
+    PaymentModeChoices,
+    PaymentStatusChoices,
+)
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
 
 
@@ -63,6 +68,26 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
             "raised_by_username",
         ]
         read_only_fields = ["id", "created"]
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        loan = self.context["loan"]
+
+        return PaymentRequest.objects.create(
+            loan=loan,
+            request_raised_by=request.user,
+            payment_implementation=validated_data.get(
+                "payment_implementation",
+                PaymentImplementationChoices.STRIPE,
+            ),
+            payment_mode=validated_data.get(
+                "payment_mode",
+                PaymentModeChoices.ACH,
+            ),
+            status=PaymentStatusChoices.INITIATED,
+            payment_amount=validated_data["payment_amount"],
+            payment_frequency=validated_data["payment_frequency"],
+        )
 
 
 class PaymentHistorySerializer(serializers.ModelSerializer):

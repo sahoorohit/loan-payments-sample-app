@@ -8,7 +8,11 @@ from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from .constants import PaymentStatusChoices
+from .constants import (
+    PaymentImplementationChoices,
+    PaymentModeChoices,
+    PaymentStatusChoices,
+)
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
 from .serializers import (
     LoanSerializer,
@@ -66,18 +70,15 @@ class LoanViewSet(viewsets.ModelViewSet):
     def initiate_payment_request(self, request, pk=None):
         """Process a payment for this loan: create a PaymentRequest and return it"""
         loan = self.get_object()
-        user = request.user
-        data = request.data.copy()
-        # Set required fields from request or defaults
-        data["loan"] = str(loan.id)
-        data["request_raised_by"] = str(user.id)
-        # Set default values if not provided
-        data.setdefault("payment_implementation", "stripe")
-        data.setdefault("payment_mode", "ach")
-        data.setdefault("status", "initiated")
         # payment_amount and payment_frequency should be provided by client
         # Assume that we make a 3rd party Vendor call here to initiate payment processing request
-        serializer = PaymentRequestSerializer(data=data)
+        serializer = PaymentRequestSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "loan": loan,
+            },
+        )
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=status.HTTP_201_CREATED)
