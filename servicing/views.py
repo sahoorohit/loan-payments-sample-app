@@ -1,3 +1,9 @@
+import hashlib
+import hmac
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -10,6 +16,7 @@ from .serializers import (
     PaymentRequestSerializer,
     RelatedPartySerializer,
 )
+from .utils import send_payment_completed_email
 
 
 class RelatedPartyViewSet(viewsets.ModelViewSet):
@@ -94,21 +101,15 @@ class LoanViewSet(viewsets.ModelViewSet):
     )
     def payment_webhook(self, request, pk=None):
         """Webhook endpoint to update payment request status to processed (success)"""
-        from django.conf import settings
-        from rest_framework import status
-        from rest_framework.authentication import TokenAuthentication
-        from rest_framework.decorators import authentication_classes, permission_classes
-        from rest_framework.permissions import IsAuthenticated
-
-        from .models import PaymentRequest
-
         # Simple token authentication (replace with a more secure method as needed)
-        AUTH_TOKEN = getattr(settings, "WEBHOOK_AUTH_TOKEN", None)
-        token = request.headers.get("X-Webhook-Token")
-        if not AUTH_TOKEN or token != AUTH_TOKEN:
+        signature = request.headers.get("X-Signature")
+        expected_signature = hmac.new(
+            settings.PAYMENT_WEBHOOK_AUTH_TOKEN.encode(), request.body, hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(signature, expected_signature):
             return Response(
-                {"detail": "Invalid or missing authentication token."},
-                status=status.HTTP_401_UNAUTHORIZED,
+                {"detail": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED
             )
 
         payment_request_id = request.data.get("payment_request_id")
@@ -117,6 +118,7 @@ class LoanViewSet(viewsets.ModelViewSet):
                 {"detail": "Missing payment_request_id."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
         try:
             payment_request = PaymentRequest.objects.get(
                 id=payment_request_id, loan_id=pk
@@ -137,21 +139,26 @@ class LoanViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if request.data.get("status") == PaymentStatusChoices.COMPLETED:
-            payment_request.status = PaymentStatusChoices.COMPLETED
-            payment_request.save()
-            # Insert a record into PaymentHistory
-            PaymentHistory.objects.create(
-                payment_amount=payment_request.payment_amount,
-                payment_request=payment_request,
-                loan=payment_request.loan,
-            )
-        else:
-            payment_request.status = PaymentStatusChoices.PROCESSING
+        payment_status = request.data.get("status")
+        with transaction.atomic():
+            if payment_status == PaymentStatusChoices.COMPLETED:
+                payment_request.status = PaymentStatusChoices.COMPLETED
+                # Insert a record into PaymentHistory
+                PaymentHistory.objects.create(
+                    payment_amount=payment_request.payment_amount,
+                    payment_request=payment_request,
+                    loan=payment_request.loan,
+                )
+
+                transaction.on_commit(
+                    lambda: send_payment_completed_email(payment_request)
+                )
+            else:
+                payment_request.status = PaymentStatusChoices.PROCESSING
+
+            payment_request.status_changed_at = timezone.now()
             payment_request.save()
 
-        payment_request.status_changed_at = request.data.get("status_changed_at")
-        payment_request.save()
         serializer = PaymentRequestSerializer(payment_request)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -185,6 +192,8 @@ class PaymentRequestViewSet(viewsets.ModelViewSet):
             PaymentStatusChoices.COMPLETED,
             PaymentStatusChoices.CANCELLED,
         ]:
+            # TODO: Assume that we make a 3rd party Vendor call here to cancel payment processing request
+            # and based on the status we should modify the status on our side
             payment_request.status = PaymentStatusChoices.CANCELLED
             payment_request.save()
             serializer = self.get_serializer(payment_request)
