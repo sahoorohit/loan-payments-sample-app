@@ -1,7 +1,8 @@
-from rest_framework import permissions, viewsets
+from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from .constants import PaymentStatusChoices
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
 from .serializers import (
     LoanSerializer,
@@ -72,8 +73,8 @@ class LoanViewSet(viewsets.ModelViewSet):
         serializer = PaymentRequestSerializer(data=data)
         if serializer.is_valid():
             serializer.save()
-            return Response(serializer.data, status=201)
-        return Response(serializer.errors, status=400)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=["get"])
     def payment_history(self, request, pk=None):
@@ -106,25 +107,38 @@ class LoanViewSet(viewsets.ModelViewSet):
         token = request.headers.get("X-Webhook-Token")
         if not AUTH_TOKEN or token != AUTH_TOKEN:
             return Response(
-                {"detail": "Invalid or missing authentication token."}, status=401
+                {"detail": "Invalid or missing authentication token."},
+                status=status.HTTP_401_UNAUTHORIZED,
             )
 
         payment_request_id = request.data.get("payment_request_id")
         if not payment_request_id:
-            return Response({"detail": "Missing payment_request_id."}, status=400)
+            return Response(
+                {"detail": "Missing payment_request_id."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             payment_request = PaymentRequest.objects.get(
                 id=payment_request_id, loan_id=pk
             )
         except PaymentRequest.DoesNotExist:
-            return Response({"detail": "PaymentRequest not found."}, status=404)
+            return Response(
+                {"detail": "PaymentRequest not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
         # Only allow update if not already completed/cancelled
-        if payment_request.status in ["completed", "cancelled"]:
-            return Response({"detail": "PaymentRequest already processed."}, status=400)
+        if payment_request.status in [
+            PaymentStatusChoices.COMPLETED,
+            PaymentStatusChoices.CANCELLED,
+        ]:
+            return Response(
+                {"detail": "PaymentRequest already processed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        if request.data.get("status") == "completed":
-            payment_request.status = "completed"
+        if request.data.get("status") == PaymentStatusChoices.COMPLETED:
+            payment_request.status = PaymentStatusChoices.COMPLETED
             payment_request.save()
             # Insert a record into PaymentHistory
             PaymentHistory.objects.create(
@@ -133,13 +147,13 @@ class LoanViewSet(viewsets.ModelViewSet):
                 loan=payment_request.loan,
             )
         else:
-            payment_request.status = "processing"
+            payment_request.status = PaymentStatusChoices.PROCESSING
             payment_request.save()
 
         payment_request.status_changed_at = request.data.get("status_changed_at")
         payment_request.save()
         serializer = PaymentRequestSerializer(payment_request)
-        return Response(serializer.data, status=200)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 class PaymentRequestViewSet(viewsets.ModelViewSet):
@@ -167,14 +181,17 @@ class PaymentRequestViewSet(viewsets.ModelViewSet):
     def cancel(self, request, pk=None):
         """Cancel a payment request"""
         payment_request = self.get_object()
-        if payment_request.status not in ["completed", "cancelled"]:
-            payment_request.status = "cancelled"
+        if payment_request.status not in [
+            PaymentStatusChoices.COMPLETED,
+            PaymentStatusChoices.CANCELLED,
+        ]:
+            payment_request.status = PaymentStatusChoices.CANCELLED
             payment_request.save()
             serializer = self.get_serializer(payment_request)
             return Response(serializer.data)
         return Response(
             {"error": "Cannot cancel a completed or already cancelled request"},
-            status=400,
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
 
@@ -184,6 +201,7 @@ class PaymentHistoryViewSet(viewsets.ModelViewSet):
     Provides CRUD operations for payment history records.
     """
 
+    http_method_names = ["get"]
     queryset = PaymentHistory.objects.all()
     serializer_class = PaymentHistorySerializer
     permission_classes = [permissions.IsAuthenticated]
