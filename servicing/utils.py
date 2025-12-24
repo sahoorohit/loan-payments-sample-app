@@ -1,4 +1,14 @@
+import hashlib
+import hmac
 import threading
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from servicing.constants import PaymentStatusChoices
+from servicing.models import PaymentHistory, PaymentRequest
 
 
 def send_email(to: str, body: str) -> bool:
@@ -22,3 +32,55 @@ def send_payment_completed_email(payment_request):
         daemon=True,
     )
     thread.start()
+
+
+def is_valid_webhook_signature(signature: str, body: bytes) -> bool:
+    if not signature:
+        return False
+
+    expected_signature = hmac.new(
+        settings.PAYMENT_WEBHOOK_AUTH_TOKEN.encode(),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    return hmac.compare_digest(signature, expected_signature)
+
+
+def process_payment_webhook(
+    loan_id: str, payment_request_id: str, payment_status: str
+) -> PaymentRequest:
+    try:
+        payment_request = PaymentRequest.objects.select_for_update().get(
+            id=payment_request_id,
+            loan_id=loan_id,
+        )
+    except PaymentRequest.DoesNotExist:
+        raise ValidationError("PaymentRequest not found.")
+
+    if payment_request.status in (
+        PaymentStatusChoices.COMPLETED,
+        PaymentStatusChoices.CANCELLED,
+    ):
+        raise ValidationError("PaymentRequest already processed.")
+
+    with transaction.atomic():
+        if payment_status == PaymentStatusChoices.COMPLETED:
+            payment_request.status = PaymentStatusChoices.COMPLETED
+
+            PaymentHistory.objects.create(
+                payment_amount=payment_request.payment_amount,
+                payment_request=payment_request,
+                loan=payment_request.loan,
+            )
+
+            transaction.on_commit(
+                lambda: send_payment_completed_email(payment_request.id)
+            )
+        else:
+            payment_request.status = PaymentStatusChoices.PROCESSING
+
+        payment_request.status_changed_at = timezone.now()
+        payment_request.save(update_fields=["status", "status_changed_at"])
+
+    return payment_request

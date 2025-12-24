@@ -1,16 +1,9 @@
-import hashlib
-import hmac
-
-from django.conf import settings
-from django.db import transaction
-from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from .constants import (
-    PaymentImplementationChoices,
-    PaymentModeChoices,
     PaymentStatusChoices,
 )
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
@@ -20,7 +13,7 @@ from .serializers import (
     PaymentRequestSerializer,
     RelatedPartySerializer,
 )
-from .utils import send_payment_completed_email
+from .utils import is_valid_webhook_signature, process_payment_webhook
 
 
 class RelatedPartyViewSet(viewsets.ModelViewSet):
@@ -104,61 +97,35 @@ class LoanViewSet(viewsets.ModelViewSet):
         """Webhook endpoint to update payment request status to processed (success)"""
         # Simple token authentication (replace with a more secure method as needed)
         signature = request.headers.get("X-Signature")
-        expected_signature = hmac.new(
-            settings.PAYMENT_WEBHOOK_AUTH_TOKEN.encode(), request.body, hashlib.sha256
-        ).hexdigest()
-
-        if not hmac.compare_digest(signature, expected_signature):
+        if not is_valid_webhook_signature(
+            signature=signature,
+            body=request.body,
+        ):
             return Response(
-                {"detail": "Invalid signature"}, status=status.HTTP_401_UNAUTHORIZED
+                {"detail": "Invalid signature"},
+                status=status.HTTP_401_UNAUTHORIZED,
             )
 
         payment_request_id = request.data.get("payment_request_id")
-        if not payment_request_id:
+        payment_status = request.data.get("status")
+
+        if not payment_request_id or not payment_status:
             return Response(
-                {"detail": "Missing payment_request_id."},
+                {"detail": "Missing required fields."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            payment_request = PaymentRequest.objects.get(
-                id=payment_request_id, loan_id=pk
+            payment_request = process_payment_webhook(
+                loan_id=pk,
+                payment_request_id=payment_request_id,
+                payment_status=payment_status,
             )
-        except PaymentRequest.DoesNotExist:
+        except ValidationError as exc:
             return Response(
-                {"detail": "PaymentRequest not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        # Only allow update if not already completed/cancelled
-        if payment_request.status in [
-            PaymentStatusChoices.COMPLETED,
-            PaymentStatusChoices.CANCELLED,
-        ]:
-            return Response(
-                {"detail": "PaymentRequest already processed."},
+                {"detail": exc.detail},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        payment_status = request.data.get("status")
-        with transaction.atomic():
-            if payment_status == PaymentStatusChoices.COMPLETED:
-                payment_request.status = PaymentStatusChoices.COMPLETED
-                # Insert a record into PaymentHistory
-                PaymentHistory.objects.create(
-                    payment_amount=payment_request.payment_amount,
-                    payment_request=payment_request,
-                    loan=payment_request.loan,
-                )
-
-                transaction.on_commit(
-                    lambda: send_payment_completed_email(payment_request)
-                )
-            else:
-                payment_request.status = PaymentStatusChoices.PROCESSING
-
-            payment_request.status_changed_at = timezone.now()
-            payment_request.save()
 
         serializer = PaymentRequestSerializer(payment_request)
         return Response(serializer.data, status=status.HTTP_200_OK)
