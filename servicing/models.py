@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from simple_history.models import HistoricalRecords
 
 from .constants import (
     PaymentFrequencyChoices,
@@ -26,6 +27,7 @@ class RelatedParty(models.Model):
         blank=True,
         null=True,
     )
+    history = HistoricalRecords()
 
     class Meta:
         verbose_name_plural = "Related Parties"
@@ -48,6 +50,7 @@ class Loan(models.Model):
     contact = models.ForeignKey(
         RelatedParty, on_delete=models.CASCADE, related_name="loans"
     )
+    history = HistoricalRecords()
 
     class Meta:
         ordering = ["-payment_due_date"]
@@ -87,6 +90,7 @@ class PaymentRequest(models.Model):
         on_delete=models.CASCADE,
         related_name="payment_requests",
     )
+    history = HistoricalRecords()
 
     class Meta:
         ordering = ["-created"]

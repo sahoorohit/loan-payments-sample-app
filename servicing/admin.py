@@ -1,17 +1,18 @@
 from django.contrib import admin
+from simple_history.admin import SimpleHistoryAdmin
 
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
 
 
 @admin.register(RelatedParty)
-class RelatedPartyAdmin(admin.ModelAdmin):
+class RelatedPartyAdmin(SimpleHistoryAdmin):
     list_display = ("first_name", "last_name", "email", "phone", "user")
     search_fields = ("first_name", "last_name", "email", "phone")
     list_filter = ("user",)
 
 
 @admin.register(Loan)
-class LoanAdmin(admin.ModelAdmin):
+class LoanAdmin(SimpleHistoryAdmin):
     list_display = (
         "loan_number",
         "approved_amount",
@@ -26,7 +27,7 @@ class LoanAdmin(admin.ModelAdmin):
 
 
 @admin.register(PaymentRequest)
-class PaymentRequestAdmin(admin.ModelAdmin):
+class PaymentRequestAdmin(SimpleHistoryAdmin):
     list_display = (
         "id",
         "loan",

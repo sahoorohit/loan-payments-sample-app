@@ -27,7 +27,8 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = os.environ["SECRET_KEY"]
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True  # TODO: make me False
+# TODO: instead of having a check we should have different settings file for different environment
+DEBUG = True  # TODO: make me False - should be False in production
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
@@ -42,6 +43,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "simple_history",
     "users",
     "servicing",
 ]
@@ -54,6 +56,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "simple_history.middleware.HistoryRequestMiddleware",
 ]
 
 ROOT_URLCONF = "myproject.urls"
@@ -150,7 +153,7 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 10,
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
-        "rest_framework.renderers.BrowsableAPIRenderer",  # TODO: remove me
+        "rest_framework.renderers.BrowsableAPIRenderer",  # TODO: remove me - should not be present in production
     ],
 }
 
