@@ -1,57 +1,87 @@
 from rest_framework import serializers
-from .models import RelatedParty, Loan, PaymentRequest, PaymentHistory
+
+from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
 
 
 class RelatedPartySerializer(serializers.ModelSerializer):
     """Serializer for RelatedParty model"""
+
     class Meta:
         model = RelatedParty
-        fields = ['id', 'first_name', 'last_name', 'email', 'phone', 'user']
-        read_only_fields = ['id']
+        fields = ["id", "first_name", "last_name", "email", "phone", "user"]
+        read_only_fields = ["id"]
 
 
 class LoanSerializer(serializers.ModelSerializer):
     """Serializer for Loan model"""
+
     contact_name = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = Loan
         fields = [
-            'id', 'loan_number', 'approved_amount', 'disbursed_amount',
-            'outstanding_amount', 'loan_payment_amount', 'payment_due_date',
-            'contact', 'contact_name'
+            "id",
+            "loan_number",
+            "approved_amount",
+            "disbursed_amount",
+            "outstanding_amount",
+            "loan_payment_amount",
+            "payment_due_date",
+            "contact",
+            "contact_name",
         ]
-        read_only_fields = ['id']
-    
+        read_only_fields = ["id"]
+
     def get_contact_name(self, obj):
         return f"{obj.contact.first_name} {obj.contact.last_name}"
 
 
 class PaymentRequestSerializer(serializers.ModelSerializer):
     """Serializer for PaymentRequest model"""
-    loan_number = serializers.CharField(source='loan.loan_number', read_only=True)
-    raised_by_username = serializers.CharField(source='request_raised_by.username', read_only=True)
-    
+
+    loan_number = serializers.CharField(source="loan.loan_number", read_only=True)
+    raised_by_username = serializers.CharField(
+        source="request_raised_by.username", read_only=True
+    )
+
     class Meta:
         model = PaymentRequest
         fields = [
-            'id', 'payment_implementation', 'payment_mode', 'payment_amount',
-            'status', 'status_changed_at', 'payment_frequency', 'loan',
-            'loan_number', 'payment_date', 'next_payment_date', 'created',
-            'request_raised_by', 'raised_by_username'
+            "id",
+            "payment_implementation",
+            "payment_mode",
+            "payment_amount",
+            "status",
+            "status_changed_at",
+            "payment_frequency",
+            "loan",
+            "loan_number",
+            "payment_date",
+            "next_payment_date",
+            "created",
+            "request_raised_by",
+            "raised_by_username",
         ]
-        read_only_fields = ['id', 'created']
+        read_only_fields = ["id", "created"]
 
 
 class PaymentHistorySerializer(serializers.ModelSerializer):
     """Serializer for PaymentHistory model"""
-    loan_number = serializers.CharField(source='loan.loan_number', read_only=True)
-    payment_request_id = serializers.UUIDField(source='payment_request.id', read_only=True)
-    
+
+    loan_number = serializers.CharField(source="loan.loan_number", read_only=True)
+    payment_request_id = serializers.UUIDField(
+        source="payment_request.id", read_only=True
+    )
+
     class Meta:
         model = PaymentHistory
         fields = [
-            'id', 'payment_amount', 'processed_at', 'payment_request',
-            'payment_request_id', 'loan', 'loan_number'
+            "id",
+            "payment_amount",
+            "processed_at",
+            "payment_request",
+            "payment_request_id",
+            "loan",
+            "loan_number",
         ]
-        read_only_fields = ['id', 'processed_at']
+        read_only_fields = ["id", "processed_at"]
