@@ -51,10 +51,13 @@ def process_payment_webhook(
     loan_id: str, payment_request_id: str, payment_status: str
 ) -> PaymentRequest:
     try:
-        payment_request = PaymentRequest.objects.select_for_update().get(
-            id=payment_request_id,
-            loan_id=loan_id,
+        payment_request = (
+            PaymentRequest.objects.select_related("loan")
+            .select_for_update()
+            .get(pk=payment_request_id)
         )
+        if payment_request.loan.id != loan_id:
+            raise ValidationError("Invalid loan id.")
     except PaymentRequest.DoesNotExist:
         raise ValidationError("PaymentRequest not found.")
 
@@ -67,6 +70,13 @@ def process_payment_webhook(
     with transaction.atomic():
         if payment_status == PaymentStatusChoices.COMPLETED:
             payment_request.status = PaymentStatusChoices.COMPLETED
+
+            loan = payment_request.loan
+            loan.loan_payment_amount += payment_request.payment_amount
+            loan.outstanding_amount = max(
+                0, loan.outstanding_amount - payment_request.payment_amount
+            )
+            loan.save(update_fields=["loan_payment_amount", "outstanding_amount"])
 
             PaymentHistory.objects.create(
                 payment_amount=payment_request.payment_amount,

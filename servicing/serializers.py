@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from .constants import (
@@ -69,6 +70,12 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created"]
 
+    def validate(self, attrs):
+        # TODO: validations like
+        #   whether to allow the payment if due date has crossed, or add some penalty etc
+        #   whether to allow if the amount is more than outstanding amount
+        return attrs
+
     def create(self, validated_data):
         request = self.context["request"]
         loan = self.context["loan"]
@@ -87,6 +94,7 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
             status=PaymentStatusChoices.INITIATED,
             payment_amount=validated_data["payment_amount"],
             payment_frequency=validated_data["payment_frequency"],
+            payment_date=timezone.now().date(),
         )
 
 
