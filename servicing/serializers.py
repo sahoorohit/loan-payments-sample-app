@@ -68,7 +68,15 @@ class PaymentRequestSerializer(serializers.ModelSerializer):
             "request_raised_by",
             "raised_by_username",
         ]
-        read_only_fields = ["id", "created"]
+        read_only_fields = [
+            "id",
+            "created",
+            "loan",
+            "request_raised_by",
+            "status",
+            "status_changed_at",
+            "payment_date",
+        ]
 
     def validate(self, attrs):
         # TODO: validations like

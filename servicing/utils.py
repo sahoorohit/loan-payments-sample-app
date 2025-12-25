@@ -57,7 +57,7 @@ def process_payment_webhook(
             .select_for_update()
             .get(pk=payment_request_id)
         )
-        if payment_request.loan.id != loan_id:
+        if str(payment_request.loan.id) != loan_id:
             raise ValidationError("Invalid loan id.")
     except PaymentRequest.DoesNotExist:
         raise ValidationError("PaymentRequest not found.")
@@ -85,9 +85,7 @@ def process_payment_webhook(
                 loan=payment_request.loan,
             )
 
-            transaction.on_commit(
-                lambda: send_payment_completed_email(payment_request.id)
-            )
+            transaction.on_commit(lambda: send_payment_completed_email(payment_request))
         else:
             payment_request.status = PaymentStatusChoices.PROCESSING
 

@@ -42,7 +42,7 @@ class LoanViewSet(viewsets.ModelViewSet):
     Provides CRUD operations for loans.
     """
 
-    http_method_names = ["get"]
+    http_method_names = ["get", "post"]
     queryset = Loan.objects.all()
     serializer_class = LoanSerializer
     permission_classes = [permissions.IsAuthenticated, IsStaffForCreate]
@@ -54,7 +54,7 @@ class LoanViewSet(viewsets.ModelViewSet):
             return Loan.objects.all()
         return Loan.objects.filter(contact__user=user)
 
-    @action(detail=True, methods=["get"])
+    @action(detail=True, url_path="payment-requests", methods=["get"])
     def payment_requests(self, request, pk=None):
         """Get all payment requests for this loan"""
         loan = self.get_object()
@@ -62,7 +62,7 @@ class LoanViewSet(viewsets.ModelViewSet):
         serializer = PaymentRequestSerializer(payment_requests, many=True)
         return Response(serializer.data)
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, url_path="payment-request", methods=["post"])
     def initiate_payment_request(self, request, pk=None):
         """Process a payment for this loan: create a PaymentRequest and return it"""
         loan = self.get_object()
@@ -80,7 +80,7 @@ class LoanViewSet(viewsets.ModelViewSet):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=["get"])
+    @action(detail=True, url_path="payment-history", methods=["get"])
     def payment_history(self, request, pk=None):
         """Get payment history for this loan"""
         loan = self.get_object()
