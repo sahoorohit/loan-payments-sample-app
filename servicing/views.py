@@ -7,6 +7,7 @@ from .constants import (
     PaymentStatusChoices,
 )
 from .models import Loan, PaymentHistory, PaymentRequest, RelatedParty
+from .permissions import IsStaffForCreate
 from .serializers import (
     LoanSerializer,
     PaymentHistorySerializer,
@@ -22,6 +23,7 @@ class RelatedPartyViewSet(viewsets.ModelViewSet):
     Provides CRUD operations for related parties.
     """
 
+    http_method_names = ["get"]
     queryset = RelatedParty.objects.all()
     serializer_class = RelatedPartySerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -40,9 +42,10 @@ class LoanViewSet(viewsets.ModelViewSet):
     Provides CRUD operations for loans.
     """
 
+    http_method_names = ["get"]
     queryset = Loan.objects.all()
     serializer_class = LoanSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsStaffForCreate]
 
     def get_queryset(self):
         """Filter to show only loans for the authenticated user's contacts"""
@@ -137,6 +140,7 @@ class PaymentRequestViewSet(viewsets.ModelViewSet):
     Provides CRUD operations for payment requests.
     """
 
+    http_method_names = ["get"]
     queryset = PaymentRequest.objects.all()
     serializer_class = PaymentRequestSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -147,6 +151,12 @@ class PaymentRequestViewSet(viewsets.ModelViewSet):
         if user.is_staff:
             return PaymentRequest.objects.all()
         return PaymentRequest.objects.filter(request_raised_by=user)
+
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {"detail": "Creating payment requests is not allowed."},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
 
     def perform_create(self, serializer):
         """Set the request_raised_by to the current user"""

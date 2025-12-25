@@ -35,6 +35,7 @@ def send_payment_completed_email(payment_request):
 
 
 def is_valid_webhook_signature(signature: str, body: bytes) -> bool:
+    # TODO: add timestamp validation, idempotency key (store it in db and validate to avoid duplicate processing)
     if not signature:
         return False
 
